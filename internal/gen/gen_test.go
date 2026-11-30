@@ -430,7 +430,7 @@ func TestWebhookCommandsHidden(t *testing.T) {
 	sp := pinnedSpec(t)
 	root := testRoot(t, sp, "http://x", fastCfg())
 	byOp := commandsByOperation(root)
-	c := byOp["deliverAgentRunResults"]
+	c := byOp["deliverAgentExecutionResults"]
 	if !c.Hidden || c.Annotations[AnnWebhook] != "true" || !c.Parent().Hidden || !c.Parent().Parent().Hidden {
 		t.Errorf("webhook command and its groups should be hidden")
 	}

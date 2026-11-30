@@ -48,6 +48,10 @@ type Config struct {
 	// Reserved are top-level command names owned by someone else (ctlkit's
 	// auth/context/version/ai, schema, help...).
 	Reserved []string
+	// Renames maps an operationId to the command path ("group verb") it is
+	// exposed under, for an operation whose derived path collides with a
+	// built-in command.
+	Renames map[string][]string
 	// Version is sent in the User-Agent.
 	Version string
 	// Tune adjusts the API client options (tests shorten the retry backoff).
@@ -77,6 +81,9 @@ func (b *builder) add(op spec.Operation) error {
 	group, verb, err := derive(op)
 	if err != nil {
 		return err
+	}
+	if r, ok := b.cfg.Renames[op.ID]; ok && len(r) >= 2 {
+		group, verb = r[:len(r)-1], r[len(r)-1]
 	}
 	parent, err := b.group(group)
 	if err != nil {
@@ -206,6 +213,10 @@ type input struct {
 	// flag: the default is sent when the flag is omitted.
 	def     any
 	sendDef bool
+	// rel is set on the inputs that carry a JSON:API relationship; part is
+	// which piece of its linkage the flag supplies: "id", "type" or "ids".
+	rel  *spec.Relationship
+	part string
 }
 
 // flagName is the CLI flag carrying the input.
@@ -242,7 +253,7 @@ func usage(desc string, in input) string {
 		d, _ := json.Marshal(in.def)
 		u = strings.TrimSpace(u + " (default " + string(d) + ")")
 	}
-	if in.flag != "" {
+	if in.flag != "" && in.rel == nil {
 		u = strings.TrimSpace(u + " (sent as the contract field " + in.name + ")")
 	}
 	if in.required {
@@ -432,6 +443,19 @@ func (b *builder) leaf(name string, op spec.Operation) (*cobra.Command, error) {
 				return nil, err
 			}
 		}
+		for i := range op.Body.Relationships {
+			rel := &op.Body.Relationships[i]
+			ins, descs := relationshipInputs(rel)
+			for j, in := range ins {
+				if err := claimFlag(in.flagName()); err != nil {
+					return nil, err
+				}
+				inputs = append(inputs, in)
+				if err := addFlag(cmd, in, descs[j]); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if rc := op.Body.RequiredByCategory; len(rc) > 0 {
 			enc, err := json.Marshal(rc)
 			if err != nil {
@@ -460,6 +484,63 @@ func argNames(ps []string) string {
 	return "<" + strings.Join(ps, "> <") + ">"
 }
 
+// relationshipInputs returns the flags exposing one body relationship, with
+// their descriptions: --<name>_id (and --<name>_type when the contract allows
+// several linkage types) for a to-one link, --<name>_ids for a to-many link.
+func relationshipInputs(rel *spec.Relationship) ([]input, []string) {
+	types := strings.Join(rel.Types, ", ")
+	if rel.Many {
+		in := input{name: rel.Name, flag: rel.Name + "_ids", kind: kStrings, required: rel.Required, typ: "array", rel: rel, part: "ids"}
+		return []input{in}, []string{"Ids of the related " + types + " (repeatable), sent as relationship " + rel.Name}
+	}
+	desc := "Id of the related " + types + ", sent as relationship " + rel.Name
+	if rel.Nullable {
+		desc += "; pass an empty value to clear it"
+	}
+	ins := []input{{name: rel.Name, flag: rel.Name + "_id", kind: kString, required: rel.Required, typ: "string", rel: rel, part: "id"}}
+	descs := []string{desc}
+	if len(rel.Types) > 1 {
+		ins = append(ins, input{name: rel.Name, flag: rel.Name + "_type", kind: kString, enum: rel.Types, required: rel.Required, typ: "string", rel: rel, part: "type"})
+		descs = append(descs, "Type of the related resource for relationship "+rel.Name)
+	}
+	return ins, descs
+}
+
+// relationshipValue builds a relationship member from the flags supplied for
+// it; ok is false when none was set.
+func relationshipValue(rel *spec.Relationship, parts map[string]any) (any, bool, error) {
+	if rel.Many {
+		ids, ok := parts["ids"].([]string)
+		if !ok {
+			return nil, false, nil
+		}
+		list := make([]linkageIdentifier, 0, len(ids))
+		for _, id := range ids {
+			list = append(list, linkageIdentifier{Type: rel.Types[0], ID: id})
+		}
+		return map[string]any{"data": list}, true, nil
+	}
+	id, hasID := parts["id"].(string)
+	typ, hasType := parts["type"].(string)
+	switch {
+	case !hasID && !hasType:
+		return nil, false, nil
+	case !hasID:
+		return nil, false, clierror.New(clierror.CodeUsage, fmt.Sprintf("--%s_type needs --%s_id", rel.Name, rel.Name), "")
+	case id == "":
+		if !rel.Nullable {
+			return nil, false, clierror.New(clierror.CodeUsage, fmt.Sprintf("--%s_id: the %s relationship cannot be cleared", rel.Name, rel.Name), "")
+		}
+		return map[string]any{"data": nil}, true, nil
+	case !hasType:
+		if len(rel.Types) > 1 {
+			return nil, false, clierror.New(clierror.CodeUsage, fmt.Sprintf("--%s_id needs --%s_type (one of: %s)", rel.Name, rel.Name, strings.Join(rel.Types, ", ")), "")
+		}
+		typ = rel.Types[0]
+	}
+	return map[string]any{"data": linkageIdentifier{Type: typ, ID: id}}, true, nil
+}
+
 // linkageFlag is the flag carrying the resource identifiers of a relationship
 // request.
 const linkageFlag = "ids"
@@ -477,6 +558,8 @@ type docData struct {
 	Type       string          `json:"type,omitempty"`
 	ID         *string         `json:"id,omitempty"`
 	Attributes *map[string]any `json:"attributes,omitempty"`
+	// Relationships are the JSON:API relationship members set by flags.
+	Relationships map[string]any `json:"relationships,omitempty"`
 }
 
 // request assembles the API request from the arguments and the flags the user
@@ -500,6 +583,7 @@ func request(c *cobra.Command, op spec.Operation, idIn *input, inputs []input, q
 		return err == nil, v, err
 	}
 	query := map[string][]string{}
+	relParts := map[string]map[string]any{}
 	for _, in := range inputs {
 		ok, v, err := set(in)
 		if err != nil {
@@ -511,7 +595,12 @@ func request(c *cobra.Command, op spec.Operation, idIn *input, inputs []input, q
 			}
 			continue
 		}
-		if in.query {
+		if in.rel != nil {
+			if relParts[in.rel.Name] == nil {
+				relParts[in.rel.Name] = map[string]any{}
+			}
+			relParts[in.rel.Name][in.part] = v
+		} else if in.query {
 			query[in.name] = queryValues(v)
 		} else {
 			attrs[in.name] = v
@@ -583,10 +672,24 @@ func request(c *cobra.Command, op spec.Operation, idIn *input, inputs []input, q
 		}
 		req.Body = body
 		req.ContentType = op.Body.ContentType
-	} else if op.Body != nil && (op.Body.DataType != "" || id != nil || len(op.Body.Fields) > 0) {
+	} else if op.Body != nil && (op.Body.DataType != "" || id != nil || len(op.Body.Fields) > 0 || len(op.Body.Relationships) > 0) {
 		d := docData{Type: op.Body.DataType, ID: id}
 		if len(op.Body.Fields) > 0 {
 			d.Attributes = &attrs
+		}
+		for i := range op.Body.Relationships {
+			rel := &op.Body.Relationships[i]
+			v, ok, err := relationshipValue(rel, relParts[rel.Name])
+			if err != nil {
+				return req, err
+			}
+			if !ok {
+				continue
+			}
+			if d.Relationships == nil {
+				d.Relationships = map[string]any{}
+			}
+			d.Relationships[rel.Name] = v
 		}
 		body, err := json.Marshal(docBody{Data: d})
 		if err != nil {

@@ -188,12 +188,22 @@ func (l *loader) body(rb *requestBody) (*Body, error) {
 		b.HasID = true
 		b.IDRequired = contains(data.Required, "id")
 	}
+	if relRef, ok := data.Properties.m["relationships"]; ok {
+		rels, err := l.relationships(relRef)
+		if err != nil {
+			return nil, err
+		}
+		b.Relationships = rels
+	}
 	attrRef, ok := data.Properties.m["attributes"]
 	if !ok {
 		return b, nil
 	}
 	attrs, err := l.resolve(attrRef)
 	if err != nil {
+		return nil, err
+	}
+	if attrs, err = l.mergeAllOf(attrs); err != nil {
 		return nil, err
 	}
 	b.RequiredByCategory = attrs.RequiredByCategory
@@ -261,6 +271,54 @@ func (l *loader) body(rb *requestBody) (*Body, error) {
 }
 
 // collection reports whether the first 2xx response document has an array in data.
+// relationships reads data.relationships of a request body: each member wraps
+// a linkage `data` that is a resource identifier, null, or a list of them.
+func (l *loader) relationships(ref *schema) ([]Relationship, error) {
+	rs, err := l.resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	var out []Relationship
+	for _, name := range rs.Properties.keys {
+		member, err := l.resolve(rs.Properties.m[name])
+		if err != nil {
+			return nil, fmt.Errorf("relationship %s: %w", name, err)
+		}
+		dRef, ok := member.Properties.m["data"]
+		if !ok {
+			return nil, fmt.Errorf("relationship %s: no data member", name)
+		}
+		d, err := l.resolve(dRef)
+		if err != nil {
+			return nil, fmt.Errorf("relationship %s: %w", name, err)
+		}
+		r := Relationship{Name: name, Required: contains(rs.Required, name), Nullable: d.Nullable}
+		ident := d
+		if d.Type == "array" && d.Items != nil {
+			r.Many = true
+			if ident, err = l.resolve(d.Items); err != nil {
+				return nil, fmt.Errorf("relationship %s items: %w", name, err)
+			}
+		}
+		t, ok := ident.Properties.m["type"]
+		if !ok {
+			return nil, fmt.Errorf("relationship %s: linkage has no type", name)
+		}
+		ts, err := l.resolve(t)
+		if err != nil {
+			return nil, fmt.Errorf("relationship %s: %w", name, err)
+		}
+		for _, e := range ts.Enum {
+			r.Types = append(r.Types, e.Value)
+		}
+		if len(r.Types) == 0 {
+			return nil, fmt.Errorf("relationship %s: linkage type has no enum", name)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
 func (l *loader) collection(resps map[string]*response) (bool, error) {
 	codes := make([]string, 0, len(resps))
 	for c := range resps {
@@ -290,6 +348,52 @@ func (l *loader) collection(resps map[string]*response) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// mergeAllOf flattens an object schema composed with allOf (for example a
+// shared attribute schema plus extra required members) into one schema whose
+// properties and required list are the union of its parts, in contract order.
+func (l *loader) mergeAllOf(s *schema) (*schema, error) {
+	if len(s.AllOf) == 0 {
+		return s, nil
+	}
+	merged := *s
+	merged.AllOf = nil
+	merged.Properties = props{m: map[string]*schema{}}
+	merged.Required = nil
+	own := *s
+	own.AllOf = nil
+	parts := []*schema{&own}
+	for _, p := range s.AllOf {
+		r, err := l.resolve(p)
+		if err != nil {
+			return nil, err
+		}
+		if r, err = l.mergeAllOf(r); err != nil {
+			return nil, err
+		}
+		parts = append(parts, r)
+	}
+	for _, r := range parts {
+		if r.Type != "" && merged.Type == "" {
+			merged.Type = r.Type
+		}
+		if r.RequiredByCategory != nil && merged.RequiredByCategory == nil {
+			merged.RequiredByCategory = r.RequiredByCategory
+		}
+		for _, k := range r.Properties.keys {
+			if _, dup := merged.Properties.m[k]; !dup {
+				merged.Properties.keys = append(merged.Properties.keys, k)
+			}
+			merged.Properties.m[k] = r.Properties.m[k]
+		}
+		for _, k := range r.Required {
+			if !contains(merged.Required, k) {
+				merged.Required = append(merged.Required, k)
+			}
+		}
+	}
+	return &merged, nil
 }
 
 // resolve follows local $ref chains to a concrete schema.

@@ -35,10 +35,10 @@ func TestLoadPinned(t *testing.T) {
 	if s.Title != "Autonomat API" || s.Version == "" || s.OpenAPI == "" {
 		t.Fatalf("bad header: %+v", s)
 	}
-	if len(s.Operations) != 145 {
+	if len(s.Operations) != 132 {
 		t.Fatalf("operations = %d", len(s.Operations))
 	}
-	for _, id := range []string{"createInboxItemAnswer", "createInboxItemEscalation", "createRunExecution", "createRunResult", "createSignalSource", "createWatch", "createWatchCancellation", "deliverSignal", "getSignalSource", "getWatch", "listWatches", "updateSignalSource", "withdrawInboxItem"} {
+	for _, id := range []string{"createInboxItemAnswer", "createInboxItemEscalation", "createExecution", "createExecutionResult", "createSignalSource", "createWatch", "createWatchCancellation", "deliverSignal", "getSignalSource", "getWatch", "listWatches", "updateSignalSource", "withdrawInboxItem"} {
 		find(t, s, id)
 	}
 	ids := map[string]bool{}
@@ -51,8 +51,7 @@ func TestLoadPinned(t *testing.T) {
 	for _, id := range []string{
 		"listInitiativeRevisions", "createInitiativeRevision", "getInitiativeRevision",
 		"listArchitectureDecisionRevisions", "createArchitectureDecisionRevision", "getArchitectureDecisionRevision",
-		"listStrategyRevisions", "createStrategyRevision", "getStrategyRevision",
-		"getArchitectureDecision", "getStrategyDocument", "updateStandard",
+		"getArchitectureDecision", "updateStandard",
 	} {
 		find(t, s, id)
 	}
@@ -61,14 +60,21 @@ func TestLoadPinned(t *testing.T) {
 			t.Errorf("retired operation %s remains", id)
 		}
 	}
-	for _, id := range []string{"archiveRoutingRule", "archiveWorkTracker", "cancelScheduleRun", "createRoutingRule", "createWorkTracker", "getRoutingRule", "getScheduleRun", "getWorkTracker", "listRoutingRules", "listScheduleRuns", "listWorkTrackers", "triggerScheduleRun", "updateRoutingRule", "updateWorkTracker"} {
+	// The runs resource is now executions.
+	for _, id := range []string{"createRunExecution", "createRunResult", "deliverAgentRunResults", "archiveRoutingRule", "archiveWorkTracker", "cancelScheduleRun", "createRoutingRule", "createWorkTracker", "getRoutingRule", "getScheduleRun", "getWorkTracker", "listRoutingRules", "listScheduleRuns", "listWorkTrackers", "triggerScheduleRun", "updateRoutingRule", "updateWorkTracker"} {
 		if ids[id] {
 			t.Errorf("retired operation %s remains", id)
 		}
 	}
 
 	list := find(t, s, "listWorkItems")
-	if !list.Collection || len(list.Query) != 3 || list.Query[0].Name != "q" || list.Query[0].Type != "string" {
+	var q *Param
+	for i := range list.Query {
+		if list.Query[i].Name == "q" {
+			q = &list.Query[i]
+		}
+	}
+	if !list.Collection || len(list.Query) != 4 || q == nil || q.Type != "string" {
 		t.Fatalf("listWorkItems = %+v", list)
 	}
 	get := find(t, s, "getWorkItem")
@@ -94,12 +100,20 @@ func TestLoadPinned(t *testing.T) {
 	if create.Webhook() {
 		t.Fatal("createWorkItem is not a webhook op")
 	}
-	hook := find(t, s, "deliverAgentRunResults")
-	if !hook.Webhook() || !hook.Body.HasID || !hook.Body.IDRequired || hook.Body.DataType != "run-results" {
+	hook := find(t, s, "deliverAgentExecutionResults")
+	if !hook.Webhook() || !hook.Body.HasID || !hook.Body.IDRequired || hook.Body.DataType != "execution-results" {
 		t.Fatalf("webhook op = %+v body=%+v", hook, hook.Body)
 	}
-	if find(t, s, "sunsetProduct").Body != nil {
-		t.Fatal("sunsetProduct should have no body")
+	if len(create.Body.Relationships) == 0 {
+		t.Fatal("createWorkItem documents relationships")
+	}
+	for _, r := range create.Body.Relationships {
+		if len(r.Types) == 0 {
+			t.Errorf("relationship %s has no linkage type", r.Name)
+		}
+	}
+	if cc := find(t, s, "createCapability"); cc.Body == nil || len(cc.Body.Fields) == 0 {
+		t.Fatalf("createCapability attributes (allOf) not merged: %+v", cc.Body)
 	}
 	if find(t, s, "getAccount").Collection {
 		t.Fatal("getAccount is a singleton")
