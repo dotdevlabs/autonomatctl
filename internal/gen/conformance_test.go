@@ -150,6 +150,33 @@ func TestConformance(t *testing.T) {
 					wantAttrs[f.Name] = want
 				}
 			}
+			wantRels := map[string]any{}
+			if op.Body != nil {
+				for i := range op.Body.Relationships {
+					rel := &op.Body.Relationships[i]
+					ins, _ := relationshipInputs(rel)
+					for _, in := range ins {
+						flag := cmd.Flags().Lookup(in.flagName())
+						if flag == nil || (len(flag.Annotations[cobra.BashCompOneRequiredFlag]) > 0) != rel.Required {
+							t.Errorf("relationship flag --%s has wrong requiredness or is missing", in.flagName())
+						}
+					}
+					typ := rel.Types[len(rel.Types)-1]
+					if rel.Many {
+						args = append(args, "--"+rel.Name+"_ids", "r1", "--"+rel.Name+"_ids", "r2")
+						wantRels[rel.Name] = map[string]any{"data": []any{
+							map[string]any{"type": rel.Types[0], "id": "r1"},
+							map[string]any{"type": rel.Types[0], "id": "r2"},
+						}}
+						continue
+					}
+					args = append(args, "--"+rel.Name+"_id", "r-"+rel.Name)
+					if len(rel.Types) > 1 {
+						args = append(args, "--"+rel.Name+"_type", typ)
+					}
+					wantRels[rel.Name] = map[string]any{"data": map[string]any{"type": typ, "id": "r-" + rel.Name}}
+				}
+			}
 			if cmd.Flags().Lookup("yes") != nil {
 				args = append(args, "--yes")
 			}
@@ -228,9 +255,13 @@ func TestConformance(t *testing.T) {
 				t.Errorf("unexpected data.id %v", data["id"])
 			}
 			for k := range data {
-				if k != "type" && k != "id" && k != "attributes" {
+				if k != "type" && k != "id" && k != "attributes" && k != "relationships" {
 					t.Errorf("undocumented data member %q", k)
 				}
+			}
+			gotRels, _ := data["relationships"].(map[string]any)
+			if !reflect.DeepEqual(gotRels, wantRels) && !(len(gotRels) == 0 && len(wantRels) == 0) {
+				t.Errorf("relationships = %v, want %v", gotRels, wantRels)
 			}
 			attrs, _ := data["attributes"].(map[string]any)
 			if op.Body.FreeformAttributes {

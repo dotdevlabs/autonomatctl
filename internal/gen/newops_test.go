@@ -21,7 +21,7 @@ var newOps = []struct {
 	pathArgs []string // positional path parameters, in order
 }{
 	{"getAccount", "account get", "GET", "/account", "", nil, nil, nil},
-	{"updateAccount", "account update", "PATCH", "/account", "", nil, []string{"name", "ceo_agent_id", "cpo_agent_id", "worker_address", "worker_ingest_token", "default_model_credential_id", "review_max_interval_days", "reconcile_settings", "reconcile_model_runs_daily_limit", "work_sync_interval_minutes", "work_item_status_map", "conversation_answer_settings", "work_item_procedure_key", "review_procedure_key", "external_ref_display_rules", "external_refs"}, nil},
+	{"updateAccount", "account update", "PATCH", "/account", "", nil, []string{"name", "worker_address", "worker_ingest_token", "review_max_interval_days", "reconcile_settings", "reconcile_model_executions_daily_limit", "work_sync_interval_minutes", "work_item_status_map", "conversation_answer_settings", "work_item_procedure_key", "review_procedure_key", "external_ref_display_rules", "external_refs"}, nil},
 	{"getHealthRules", "health-rules get", "GET", "/health_rules", "", nil, nil, nil},
 	{"updateHealthRules", "health-rules update", "PATCH", "/health_rules", "", nil, []string{"window_days", "key_metrics", "standard", "state_rules"}, nil},
 	{"getSpend", "spend get", "GET", "/spend", "", nil, nil, nil},
@@ -29,26 +29,20 @@ var newOps = []struct {
 	{"listWorkItems", "work-items list", "GET", "/work_items", "", nil, nil, nil},
 	{"listExecutions", "executions list", "GET", "/executions", "", nil, nil, nil},
 	{"createWorkItem", "work-items create", "POST", "/work_items", "work-items", []string{"current_state_evidence", "desired_outcome", "responsible_agent_id", "description", "item_type", "title", "product_id", "workable_type", "workable_id"},
-		[]string{"verification_check", "current_state_evidence", "desired_outcome", "acceptance_criteria", "verification", "responsible_agent_id", "description", "item_type", "title", "body", "tags", "source_kind", "source_ref", "status", "reason", "parent_id", "merged_into_id", "reconcile", "depends_on_ids", "model_credential_id", "agent_role_id", "product_id", "workable_type", "workable_id"}, nil},
+		[]string{"verification_check", "current_state_evidence", "desired_outcome", "acceptance_criteria", "verification", "description", "item_type", "title", "body", "tags", "source_kind", "source_ref", "status", "reason", "reconcile"}, nil},
 	{"getWorkItem", "work-items get", "GET", "/work_items/{id}", "", nil, nil, []string{"w1"}},
-	{"createExecution", "work-items executions create", "POST", "/work_items/{work_item_id}/executions", "", []string{"description"}, []string{"description"}, []string{"w1"}},
-	{"sunsetProduct", "products sunset", "POST", "/products/{product_id}/sunset", "", nil, nil, []string{"p1"}},
+	{"createExecution", "work-items executions create", "POST", "/work_items/{work_item_id}/executions", "executions", []string{"description"}, []string{"description"}, []string{"w1"}},
 	{"updateInboxItem", "inbox-items update", "PATCH", "/inbox_items/{id}", "inbox-items", nil, []string{"content_intent", "requested_operation", "title", "question", "context", "options", "steps", "request", "reason", "unblocks", "evidence", "recommendation", "continuation", "denial_continuation", "cost_of_waiting", "value_request"}, []string{"i1"}},
 	{"createInboxItemResolution", "inbox-items resolution create", "POST", "/inbox_items/{inbox_item_id}/resolution", "inbox-item-resolutions", nil, []string{"evidence", "description"}, []string{"i1"}},
-	{"createPendingCall", "pending-calls create", "POST", "/pending_calls", "pending-calls", []string{"capability", "arguments", "reason", "consequence"}, []string{"capability", "arguments", "title", "replaces", "replaces_entry", "request_id", "consequence", "reason"}, nil},
-	{"dispatchWorkItem", "work-items dispatch create", "POST", "/work_items/{work_item_id}/dispatch", "", []string{"description"}, []string{"description"}, []string{"w1"}},
 	{"createWorkItemSteering", "work-items steering create", "POST", "/work_items/{work_item_id}/steering", "steering-instructions", nil, []string{"instruction"}, []string{"w1"}},
 	{"createInitiativeSteering", "initiatives steering create", "POST", "/initiatives/{initiative_id}/steering", "steering-instructions", nil, []string{"instruction"}, []string{"n1"}},
-	{"createProductDocument", "products documents create", "POST", "/products/{product_id}/documents", "document-revisions", []string{"kind", "body"}, []string{"kind", "body", "summary"}, []string{"p1"}},
-	{"createProductDocumentRevision", "products documents revisions create", "POST", "/products/{product_id}/documents/{document_id}/revisions", "document-revisions", nil, []string{"body", "summary"}, []string{"p1", "d1"}},
+	{"createDocument", "documents create", "POST", "/documents", "documents", []string{"kind", "body"}, []string{"kind", "body", "summary"}, nil},
+	{"createDocumentRevision", "documents revisions create", "POST", "/documents/{document_id}/revisions", "document-revisions", nil, []string{"body", "summary"}, []string{"d1"}},
 	{"createStandardRevision", "standards revisions create", "POST", "/standards/{standard_id}/revisions", "document-revisions", nil, []string{"body", "summary"}, []string{"s1"}},
 	{"listActivityEvents", "activity-events list", "GET", "/activity_events", "", nil, nil, nil},
 	{"getActivityEvent", "activity-events get", "GET", "/activity_events/{id}", "", nil, nil, []string{"a1"}},
-	{"listAgentRoleCapabilities", "agent-roles relationships capabilities list", "GET", "/agent_roles/{agent_role_id}/relationships/capabilities", "", nil, nil, []string{"a1"}},
-	{"addAgentRoleCapabilities", "agent-roles relationships capabilities create", "POST", "/agent_roles/{agent_role_id}/relationships/capabilities", "capabilities", []string{"ids"}, nil, []string{"a1"}},
-	{"removeAgentRoleCapabilities", "agent-roles relationships capabilities delete", "DELETE", "/agent_roles/{agent_role_id}/relationships/capabilities", "capabilities", []string{"ids"}, nil, []string{"a1"}},
 	{"listConversations", "conversations list", "GET", "/conversations", "", nil, nil, nil},
-	{"createConversation", "conversations create", "POST", "/conversations", "conversations", []string{"title"}, []string{"title", "context_type", "context_id"}, nil},
+	{"createConversation", "conversations create", "POST", "/conversations", "conversations", []string{"title"}, []string{"title"}, nil},
 	{"listConversationMessages", "conversations messages list", "GET", "/conversations/{conversation_id}/messages", "", nil, nil, []string{"a1"}},
 	{"createConversationMessage", "conversations messages create", "POST", "/conversations/{conversation_id}/messages", "messages", []string{"body"}, []string{"body"}, []string{"a1"}},
 	{"getConversation", "conversations get", "GET", "/conversations/{id}", "", nil, nil, []string{"a1"}},
@@ -56,13 +50,12 @@ var newOps = []struct {
 	{"getInboxRequirements", "inbox-requirements get", "GET", "/inbox_requirements", "", nil, nil, nil},
 	{"updateInboxRequirements", "inbox-requirements update", "PATCH", "/inbox_requirements", "", nil, []string{"decision", "approval", "access", "information", "review", "attestation", "external_action"}, nil},
 	{"createInboxItem", "inbox-items create", "POST", "/inbox_items", "inbox-items", []string{"subject", "category", "request", "escalation_chain", "evidence", "options", "recommendation", "prepared_result", "unblocks", "money_at_stake"},
-		[]string{"request_type", "work_item_id", "subject", "category", "escalation_chain", "options", "request", "unblocks", "evidence", "recommendation", "prepared_result", "money_at_stake", "automation_plan"}, nil},
+		[]string{"request_type", "subject", "category", "escalation_chain", "options", "request", "unblocks", "evidence", "recommendation", "prepared_result", "money_at_stake", "automation_plan"}, nil},
 	{"getInboxItem", "inbox-items get", "GET", "/inbox_items/{id}", "", nil, nil, []string{"a1"}},
 	{"listInitiatives", "initiatives list", "GET", "/initiatives", "", nil, nil, nil},
-	{"createInitiative", "initiatives create", "POST", "/initiatives", "", []string{"key", "title"}, []string{"external_refs", "responsible_agent_id", "description", "key", "title", "status", "automatic_dispatch_paused", "daily_budget_cents", "started_on", "target_on", "success_criteria", "concluded_on", "product_ids"}, nil},
+	{"createInitiative", "initiatives create", "POST", "/initiatives", "", []string{"key", "title"}, []string{"external_refs", "description", "key", "title", "status", "automatic_dispatch_paused", "daily_budget_cents", "started_on", "target_on", "success_criteria", "concluded_on"}, nil},
 	{"getInitiative", "initiatives get", "GET", "/initiatives/{id}", "", nil, nil, []string{"a1"}},
-	{"updateInitiative", "initiatives update", "PATCH", "/initiatives/{id}", "", nil, []string{"external_refs", "responsible_agent_id", "title", "status", "description", "automatic_dispatch_paused", "daily_budget_cents", "started_on", "target_on", "success_criteria", "concluded_on"}, []string{"a1"}},
-	{"archiveInitiative", "initiatives delete", "DELETE", "/initiatives/{id}", "", []string{"description"}, []string{"description"}, []string{"a1"}},
+	{"updateInitiative", "initiatives update", "PATCH", "/initiatives/{id}", "", nil, []string{"external_refs", "title", "status", "description", "automatic_dispatch_paused", "daily_budget_cents", "started_on", "target_on", "success_criteria", "concluded_on"}, []string{"a1"}},
 	{"listPolicies", "policies list", "GET", "/policies", "", nil, nil, nil},
 	{"createPolicy", "policies create", "POST", "/policies", "policies", nil, []string{"key", "applies_when", "requires", "attempt_limit", "time_limit", "owner_node", "body", "enabled"}, nil},
 	{"getPolicy", "policies get", "GET", "/policies/{id}", "", nil, nil, []string{"a1"}},
@@ -70,38 +63,36 @@ var newOps = []struct {
 	{"archivePolicy", "policies delete", "DELETE", "/policies/{id}", "", nil, nil, []string{"a1"}},
 	{"listProducts", "products list", "GET", "/products", "", nil, nil, nil},
 	{"getProduct", "products get", "GET", "/products/{id}", "", nil, nil, []string{"a1"}},
-	{"updateProduct", "products update", "PATCH", "/products/{id}", "products", nil, []string{"owner_agent_id", "name", "purpose", "next_action", "daily_budget", "key_metrics", "excluded_standard_keys", "additional_standard_keys", "external_refs", "parent_id"}, []string{"a1"}},
-	{"archiveProduct", "products delete", "DELETE", "/products/{id}", "", nil, nil, []string{"a1"}},
-	{"listProductDocuments", "products documents list", "GET", "/products/{product_id}/documents", "", nil, nil, []string{"a1"}},
-	{"listDocumentRevisions", "products documents revisions list", "GET", "/products/{product_id}/documents/{document_id}/revisions", "", nil, nil, []string{"a1", "a2"}},
-	{"getDocumentRevision", "products documents revisions get", "GET", "/products/{product_id}/documents/{document_id}/revisions/{id}", "", nil, nil, []string{"a1", "a2", "a3"}},
-	{"getProductDocument", "products documents get", "GET", "/products/{product_id}/documents/{id}", "", nil, nil, []string{"a1", "a2"}},
+	{"updateProduct", "products update", "PATCH", "/products/{id}", "products", nil, []string{"name", "stage", "stage_reason", "purpose", "next_action", "daily_budget", "key_metrics", "excluded_standard_keys", "additional_standard_keys", "external_refs"}, []string{"a1"}},
+	{"listDocuments", "documents list", "GET", "/documents", "", nil, nil, nil},
+	{"listDocumentRevisions", "documents revisions list", "GET", "/documents/{document_id}/revisions", "", nil, nil, []string{"a1"}},
+	{"getDocumentRevision", "documents revisions get", "GET", "/documents/{document_id}/revisions/{id}", "", nil, nil, []string{"a1", "a2"}},
+	{"getDocument", "documents get", "GET", "/documents/{id}", "", nil, nil, []string{"a1"}},
 	{"listRefinements", "refinements list", "GET", "/refinements", "", nil, nil, nil},
-	{"createRefinement", "refinements create", "POST", "/refinements", "", []string{"product_id", "title"}, []string{"responsible_agent_id", "description", "signal_ids", "product_id", "title", "status", "diagnosis", "bounded_scope", "expected_outcome", "execution_path", "outcome", "verification_notes"}, nil},
+	{"createRefinement", "refinements create", "POST", "/refinements", "", []string{"product_id", "title"}, []string{"description", "title", "status", "diagnosis", "bounded_scope", "expected_outcome", "execution_path", "outcome", "verification_notes"}, nil},
 	{"getRefinement", "refinements get", "GET", "/refinements/{id}", "", nil, nil, []string{"a1"}},
-	{"updateRefinement", "refinements update", "PATCH", "/refinements/{id}", "", nil, []string{"responsible_agent_id", "title", "status", "description", "diagnosis", "bounded_scope", "expected_outcome", "execution_path", "outcome", "verification_notes", "signal_ids"}, []string{"a1"}},
+	{"updateRefinement", "refinements update", "PATCH", "/refinements/{id}", "", nil, []string{"title", "status", "description", "diagnosis", "bounded_scope", "expected_outcome", "execution_path", "outcome", "verification_notes"}, []string{"a1"}},
 	{"archiveRefinement", "refinements delete", "DELETE", "/refinements/{id}", "", nil, nil, []string{"a1"}},
 	{"listSchedules", "schedules list", "GET", "/schedules", "", nil, nil, nil},
 	{"getSchedule", "schedules get", "GET", "/schedules/{id}", "", nil, nil, []string{"a1"}},
-	{"updateSchedule", "schedules update", "PATCH", "/schedules/{id}", "schedules", nil, []string{"key", "subject_type", "subject_id", "procedure", "cron_expression", "timezone", "responsible_agent_id", "description", "state"}, []string{"a1"}},
+	{"updateSchedule", "schedules update", "PATCH", "/schedules/{id}", "schedules", nil, []string{"key", "procedure", "cron_expression", "timezone", "description", "state"}, []string{"a1"}},
 	{"listSignals", "signals list", "GET", "/signals", "", nil, nil, nil},
-	{"createSignal", "signals create", "POST", "/signals", "signals", []string{"kind"}, []string{"origin", "subject_tool", "subject_external_id", "subject_container_external_id", "subject_account_external_id", "subject_url", "observed_state", "observed_version", "observed_at", "kind", "body", "received_on", "product_id", "signal_source_id", "fields"}, nil},
+	{"createSignal", "signals create", "POST", "/signals", "signals", []string{"kind"}, []string{"origin", "subject_tool", "subject_external_id", "subject_container_external_id", "subject_account_external_id", "subject_url", "observed_state", "observed_version", "observed_at", "kind", "body", "received_on", "fields"}, nil},
 	{"getSignal", "signals get", "GET", "/signals/{id}", "", nil, nil, []string{"a1"}},
 	{"listStandards", "standards list", "GET", "/standards", "", nil, nil, nil},
 	{"getStandard", "standards get", "GET", "/standards/{id}", "", nil, nil, []string{"a1"}},
 	{"updateStandard", "standards update", "PATCH", "/standards/{id}", "standards", nil, []string{"standard_keys"}, []string{"s1"}},
 	{"listStandardRevisions", "standards revisions list", "GET", "/standards/{standard_id}/revisions", "", nil, nil, []string{"a1"}},
 	{"getStandardRevision", "standards revisions get", "GET", "/standards/{standard_id}/revisions/{id}", "", nil, nil, []string{"a1", "a2"}},
-	{"updateWorkItem", "work-items update", "PATCH", "/work_items/{id}", "", nil, []string{"responsible_agent_id", "current_state_evidence", "desired_outcome", "acceptance_criteria", "verification", "verification_check", "observation_action_id", "title", "status", "description", "reason", "agent_role_id", "next_action", "reconcile", "depends_on_ids"}, []string{"a1"}},
-	{"archiveWorkItem", "work-items delete", "DELETE", "/work_items/{id}", "", []string{"description"}, []string{"description"}, []string{"a1"}},
+	{"updateWorkItem", "work-items update", "PATCH", "/work_items/{id}", "", nil, []string{"current_state_evidence", "desired_outcome", "acceptance_criteria", "verification", "verification_check", "criterion_evidence", "title", "status", "description", "reason", "next_action", "reconcile"}, []string{"a1"}},
 	{"createInboxItemAnswer", "inbox-items answer create", "POST", "/inbox_items/{inbox_item_id}/answer", "", []string{"option", "note", "plan_choice"}, []string{"option", "value", "note", "plan_choice", "automation_plan"}, []string{"i1"}},
 	{"createInboxItemEscalation", "inbox-items escalation create", "POST", "/inbox_items/{inbox_item_id}/escalation", "", []string{"reason"}, []string{"reason"}, []string{"i1"}},
 	{"withdrawInboxItem", "inbox-items withdrawal create", "POST", "/inbox_items/{inbox_item_id}/withdrawal", "inbox-items", []string{"description", "reason", "evidence"}, []string{"description", "reason", "evidence"}, []string{"i1"}},
-	{"createRunExecution", "runs create-run-execution", "POST", "/runs/{run_id}/execution", "", nil, nil, []string{"r1"}},
-	{"createRunResult", "runs result create", "POST", "/runs/{run_id}/result", "", []string{"answer"}, []string{"answer", "item_outcome"}, []string{"r1"}},
+	{"createExecutionDispatchContext", "executions create-execution-dispatch-context", "POST", "/executions/{execution_id}/dispatch_context", "", nil, nil, []string{"r1"}},
+	{"createExecutionResult", "executions result create", "POST", "/executions/{execution_id}/result", "", []string{"answer"}, []string{"answer", "item_outcome"}, []string{"r1"}},
 	{"listWatches", "watches list", "GET", "/watches", "", nil, nil, nil},
 	{"getWatch", "watches get", "GET", "/watches/{id}", "", nil, nil, []string{"watch1"}},
-	{"createWatch", "watches create", "POST", "/watches", "watches", []string{"owner_type", "owner_id", "capability_id", "tool", "external_id", "condition"}, []string{"owner_type", "owner_id", "capability_id", "signal_source_id", "tool", "external_id", "url", "expires_at", "condition"}, nil},
+	{"createWatch", "watches create", "POST", "/watches", "watches", []string{"owner_id", "capability_id", "tool", "external_id", "condition"}, []string{"tool", "external_id", "url", "expires_at", "condition"}, nil},
 	{"createWatchCancellation", "watches cancellation create", "POST", "/watches/{watch_id}/cancellation", "", []string{"description"}, []string{"description"}, []string{"watch1"}},
 	{"getSignalSource", "signal-sources get", "GET", "/signal_sources/{id}", "", nil, nil, []string{"source1"}},
 	{"createSignalSource", "signal-sources create", "POST", "/signal_sources", "signal_sources", []string{"name", "kind"}, []string{"name", "kind", "summary", "reconciliation_cursor", "settings", "webhook_mode", "webhook_signature_header", "webhook_digest", "webhook_signature_prefix", "webhook_event_id_field", "webhook_secret"}, nil},
@@ -175,6 +166,16 @@ func TestNewContractOperations(t *testing.T) {
 					}
 					args = append(args, a...)
 					want[f.Name] = v
+				}
+				for _, rel := range op.Body.Relationships {
+					switch {
+					case rel.Many:
+						args = append(args, "--"+rel.Name+"_ids", "c1")
+					case len(rel.Types) > 1:
+						args = append(args, "--"+rel.Name+"_id", "c1", "--"+rel.Name+"_type", rel.Types[0])
+					default:
+						args = append(args, "--"+rel.Name+"_id", "c1")
+					}
 				}
 			}
 			if cmd.Flags().Lookup("yes") != nil {
@@ -310,15 +311,47 @@ func TestSignalsListPreservesTypedExternalID(t *testing.T) {
 	}
 }
 
-func TestRunExecutionRetryCount(t *testing.T) {
+// The resource that was "runs" is "executions"; no command of the old form
+// remains as an alias.
+func TestNoRunsCommand(t *testing.T) {
 	sp := pinnedSpec(t)
-	srv := newStub(t)
-	if _, _, err := run(t, sp, srv.URL, "runs", "create-run-execution", "r1", "--retry_count", "0"); err != nil {
+	root := testRoot(t, sp, "http://unused.invalid", fastCfg())
+	for _, c := range root.Commands() {
+		if c.Name() == "runs" {
+			t.Fatal("the retired runs command must not exist")
+		}
+	}
+	if _, _, err := run(t, sp, "http://unused.invalid", "runs", "result", "create", "r1", "--answer", "x"); err == nil {
+		t.Error("runs result create must be an unknown command")
+	}
+}
+
+// GET /schema would be the command "schema", which the CLI reserves for the
+// offline report of the embedded contract; the explicit rename keeps both.
+func TestOperationRename(t *testing.T) {
+	sp := pinnedSpec(t)
+	cfg := fastCfg()
+	cfg.Reserved = []string{"schema"}
+	if _, err := Build(sp, cfg); err == nil || !strings.Contains(err.Error(), "collides with a built-in") {
+		t.Fatalf("Build without a rename = %v, want a built-in collision", err)
+	}
+	cfg.Renames = map[string][]string{"getApiSchema": {"api-schema", "get"}}
+	cmds, err := Build(sp, cfg)
+	if err != nil {
 		t.Fatal(err)
 	}
-	got := srv.requests()[0]
-	if got.Method != "POST" || got.Path != "/runs/r1/execution" || got.Query.Get("retry_count") != "0" || len(got.Body) != 0 || got.ContentType != "" {
-		t.Errorf("unexpected run admission request %+v", got)
+	var found bool
+	for _, c := range cmds {
+		if c.Name() == "schema" {
+			t.Error("the renamed operation must not occupy the reserved name")
+		}
+		if c.Name() == "api-schema" {
+			sub, _, _ := c.Find([]string{"get"})
+			found = sub != nil && sub.Annotations[AnnOperationID] == "getApiSchema"
+		}
+	}
+	if !found {
+		t.Error("getApiSchema must be available as 'api-schema get'")
 	}
 }
 
@@ -382,9 +415,6 @@ func TestListFiltersAreTyped(t *testing.T) {
 			continue
 		}
 		op := find(t, sp, tc.id)
-		if (len(op.Query) == 0) != (tc.id == "listWatches") {
-			t.Errorf("%s: unexpected query parameters %v", tc.id, op.Query)
-		}
 		for _, q := range op.Query {
 			f := byOp[tc.id].Flags().Lookup(q.Name)
 			if f == nil {

@@ -28,6 +28,11 @@ const product = "autonomatctl"
 // AUTONOMATCTL_BASE_URL names one.
 const defaultBaseURL = "https://autonomat.com"
 
+// renames moves contract operations whose derived command would collide with
+// a built-in: GET /schema (getApiSchema) would be "schema", which is the
+// offline command reporting the embedded contract.
+var renames = map[string][]string{"getApiSchema": {"api-schema", "get"}}
+
 // builtins are the top-level names owned by ctlkit and this package.
 var builtins = []string{"auth", "context", "version", "ai", "schema", "help", "completion"}
 
@@ -87,7 +92,7 @@ func rootConfig(ver version.Info, cmds []*cobra.Command) root.BuildConfig {
 func buildRoot(sp *spec.Spec) (*cobra.Command, error) {
 	ver := version.Current(product)
 	ver.Version = sp.Version
-	cmds, err := gen.Build(sp, gen.Config{Reserved: builtins, Version: ver.Version})
+	cmds, err := gen.Build(sp, gen.Config{Reserved: builtins, Renames: renames, Version: ver.Version})
 	if err != nil {
 		return nil, fmt.Errorf("cannot generate commands from the contract: %w", err)
 	}
@@ -156,7 +161,7 @@ func workflows() []airef.Workflow {
 			Name:        "Create a work item and start an execution",
 			Description: "Create a work item, then create an execution for it. The work item id is in data.id of the first response.",
 			Steps: []string{
-				`autonomatctl work-items create --item_type report --title "Quarterly review" --product_id "$PRODUCT_ID" --workable_type Initiative --workable_id "$INITIATIVE_ID" --responsible_agent_id "$AGENT_ID" --current_state_evidence "Quarterly figures are available" --desired_outcome "Publish a reviewed quarterly report" --acceptance_criteria "Include reconciled totals" --verification "Compare totals with the ledger" --description "Queue the review now that the ledger is closed" --json`,
+				`autonomatctl work-items create --item_type report --title "Quarterly review" --product_id "$PRODUCT_ID" --workable_type initiatives --workable_id "$INITIATIVE_ID" --responsible_agent_id "$AGENT_ID" --current_state_evidence "Quarterly figures are available" --desired_outcome "Publish a reviewed quarterly report" --acceptance_criteria "Include reconciled totals" --verification "Compare totals with the ledger" --description "Queue the review now that the ledger is closed" --json`,
 				`autonomatctl work-items executions create "$WORK_ITEM_ID" --description "Queue an execution to review the quarterly figures" --json`,
 			},
 		},
@@ -175,11 +180,11 @@ func workflows() []airef.Workflow {
 			},
 		},
 		{
-			Name:        "Run as an agent with a run-scoped token",
-			Description: "Read the execution kind and submit the final result with the target run's token. Work and prepare runs require --item_outcome. Verify runs omit it.",
+			Name:        "Run as an agent with an execution-scoped token",
+			Description: "Read the execution and submit its final result with the target execution's token. Work and prepare executions require --item_outcome. Verify executions omit it.",
 			Steps: []string{
-				`AUTONOMATCTL_TOKEN="$RUN_TOKEN" autonomatctl runs execution get "$RUN_ID" --json`,
-				`AUTONOMATCTL_TOKEN="$RUN_TOKEN" autonomatctl runs result create "$RUN_ID" --answer 'The review is complete.' --json`,
+				`AUTONOMATCTL_TOKEN="$EXECUTION_TOKEN" autonomatctl executions get "$EXECUTION_ID" --json`,
+				`AUTONOMATCTL_TOKEN="$EXECUTION_TOKEN" autonomatctl executions result create "$EXECUTION_ID" --answer 'The review is complete.' --json`,
 			},
 		},
 		{

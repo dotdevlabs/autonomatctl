@@ -96,10 +96,23 @@ type Body struct {
 	HasID      bool // data.id is documented
 	IDRequired bool
 	Fields     []Field // data.attributes properties, in contract order
-	Required   bool
+	// Relationships are the data.relationships members, in contract order.
+	Relationships []Relationship
+	Required      bool
 	// RequiredByCategory is the attributes schema's x-required-by-category: the
 	// default required parts per category. Nil when undocumented.
 	RequiredByCategory map[string][]string
+}
+
+// Relationship is one documented JSON:API relationship of a request body. Its
+// linkage is a resource identifier {type, id} with a string id, or a list of
+// them when Many is set.
+type Relationship struct {
+	Name     string
+	Types    []string // allowed linkage types (enum of data.type)
+	Many     bool     // data is an array of identifiers
+	Nullable bool     // data may be null, which clears a to-one link
+	Required bool
 }
 
 // Field is one documented attribute.
@@ -278,6 +291,7 @@ type schema struct {
 	Default              yaml.Node   `yaml:"default"`
 	AdditionalProperties yaml.Node   `yaml:"additionalProperties"`
 	AllOf                []*schema   `yaml:"allOf"`
+	Nullable             bool        `yaml:"nullable"`
 
 	RequiredByCategory map[string][]string `yaml:"x-required-by-category"`
 

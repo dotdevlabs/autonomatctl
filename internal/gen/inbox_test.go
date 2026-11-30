@@ -99,9 +99,9 @@ func TestInboxEscalationCreate(t *testing.T) {
 		{"permission", []string{"--request_type", "permission", "--automation_plan", plan},
 			map[string]any{"request_type": "permission", "automation_plan": decode(t, []byte(plan))}},
 		{"question", []string{"--request_type", "question", "--work_item_id", "42"},
-			map[string]any{"request_type": "question", "work_item_id": float64(42)}},
-		{"default question", []string{"--work_item_id", `"42"`},
-			map[string]any{"work_item_id": "42"}},
+			map[string]any{"request_type": "question"}},
+		{"default question", []string{"--work_item_id", "42"},
+			map[string]any{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(srv.requests())
@@ -122,12 +122,23 @@ func TestInboxEscalationCreate(t *testing.T) {
 				!reflect.DeepEqual(attrs["options"], decode(t, []byte(`{"options":`+options+`}`))["options"]) {
 				t.Errorf("unexpected create document %v", got)
 			}
-			for _, name := range []string{"request_type", "work_item_id", "automation_plan"} {
+			for _, name := range []string{"request_type", "automation_plan"} {
 				want, wantPresent := tc.want[name]
 				value, present := attrs[name]
 				if present != wantPresent || !reflect.DeepEqual(value, want) {
 					t.Errorf("%s = %v (present %t), want %v (present %t)", name, value, present, want, wantPresent)
 				}
+			}
+			// The work item is a JSON:API relationship with a string id, not an attribute.
+			if _, ok := attrs["work_item_id"]; ok {
+				t.Error("work_item_id must not be sent as an attribute")
+			}
+			wantRels := map[string]any{"work_item": map[string]any{"data": map[string]any{"type": "work-items", "id": "42"}}}
+			if tc.name == "permission" {
+				wantRels = nil
+			}
+			if gotRels, _ := got["relationships"].(map[string]any); !reflect.DeepEqual(gotRels, wantRels) {
+				t.Errorf("relationships = %v, want %v", gotRels, wantRels)
 			}
 		})
 	}
@@ -175,23 +186,59 @@ func TestWorkItemCreateRequiresWorkable(t *testing.T) {
 	}
 }
 
-func TestPendingCallOptionalReferences(t *testing.T) {
+func TestRelationshipFlags(t *testing.T) {
 	sp := pinnedSpec(t)
-	srv := newStub(t)
-	for _, extra := range [][]string{nil, {"--title", "Deploy release"}, {"--title", "Deploy release", "--replaces", "42"}, {"--title", "Deploy release", "--replaces_entry", "entry-1", "--request_id", "release-2"}} {
-		args := []string{"pending-calls", "create", "--capability", "deploy", "--arguments", `{"subcommand":"deploy"}`, "--reason", "Ship revision", "--consequence", "Deploy the new release"}
-		args = append(args, extra...)
-		if _, stderr, err := run(t, sp, srv.URL, args...); err != nil {
-			t.Fatalf("%v\n%s", err, stderr)
-		}
-		reqs := srv.requests()
-		data := decode(t, reqs[len(reqs)-1].Body)["data"].(map[string]any)
-		want := map[string]any{"capability": "deploy", "arguments": map[string]any{"subcommand": "deploy"}, "reason": "Ship revision", "consequence": "Deploy the new release"}
-		for i := 0; i < len(extra); i += 2 {
-			want[strings.TrimPrefix(extra[i], "--")] = extra[i+1]
-		}
-		if !reflect.DeepEqual(data["attributes"], want) {
-			t.Errorf("attributes = %v, want %v", data["attributes"], want)
-		}
+	rel := func(typ, id string) map[string]any {
+		return map[string]any{"data": map[string]any{"type": typ, "id": id}}
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want map[string]any
+	}{
+		{"set to-one", []string{"work-items", "update", "42", "--responsible_agent_id", "7"},
+			map[string]any{"responsible_agent": rel("agent-roles", "7")}},
+		{"clear nullable to-one", []string{"work-items", "update", "42", "--responsible_agent_id", ""},
+			map[string]any{"responsible_agent": map[string]any{"data": nil}}},
+		{"to-many", []string{"work-items", "update", "42", "--depends_on_ids", "3", "--depends_on_ids", "4"},
+			map[string]any{"depends_on": map[string]any{"data": []any{
+				map[string]any{"type": "work-items", "id": "3"}, map[string]any{"type": "work-items", "id": "4"}}}}},
+		{"typed to-one", []string{"schedules", "update", "9", "--subject_id", "5", "--subject_type", "initiatives"},
+			map[string]any{"subject": rel("initiatives", "5")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newStub(t)
+			if _, _, err := run(t, sp, srv.URL, tc.args...); err != nil {
+				t.Fatal(err)
+			}
+			reqs := srv.requests()
+			data := decode(t, reqs[len(reqs)-1].Body)["data"].(map[string]any)
+			if !reflect.DeepEqual(data["relationships"], tc.want) {
+				t.Errorf("relationships = %v, want %v", data["relationships"], tc.want)
+			}
+			if _, ok := data["attributes"]; ok && len(data["attributes"].(map[string]any)) > 0 {
+				t.Errorf("relationship flags leaked into attributes: %v", data["attributes"])
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		msg  string
+	}{
+		{"type without id", []string{"schedules", "update", "9", "--subject_type", "initiatives"}, "--subject_type needs --subject_id"},
+		{"id without type", []string{"schedules", "update", "9", "--subject_id", "5"}, "--subject_id needs --subject_type"},
+		{"clear required", []string{"work-items", "create", "--item_type", "report", "--title", "T", "--current_state_evidence", "e", "--desired_outcome", "d", "--description", "x", "--product_id", "", "--workable_id", "1", "--workable_type", "initiatives", "--responsible_agent_id", "1"}, "cannot be cleared"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newStub(t)
+			_, _, err := run(t, sp, srv.URL, tc.args...)
+			if err == nil || !strings.Contains(err.Error(), tc.msg) {
+				t.Fatalf("error = %v, want it to contain %q", err, tc.msg)
+			}
+			if len(srv.requests()) != 0 {
+				t.Error("an invalid relationship reached the API")
+			}
+		})
 	}
 }

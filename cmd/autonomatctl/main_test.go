@@ -259,13 +259,13 @@ func TestWriteSendsOnlyDocumentedFields(t *testing.T) {
 	sandbox(t)
 	srv := newServer(t)
 	login(t, "x", srv.URL, "t", true)
-	_, errOut, code := cli(t, "work-items", "create", "--item_type", "report", "--title", "T", "--source_kind", "human", "--status", "open", "--tags", "a", "--product_id", "1", "--workable_type", "Initiative", "--workable_id", "1",
+	_, errOut, code := cli(t, "work-items", "create", "--item_type", "report", "--title", "T", "--source_kind", "human", "--status", "open", "--tags", "a", "--product_id", "1", "--workable_type", "initiatives", "--workable_id", "1",
 		"--current_state_evidence", "Missing", "--desired_outcome", "Report ready", "--acceptance_criteria", "Reviewed", "--verification", "Check the report", "--responsible_agent_id", "7", "--description", "Prepare the quarterly report")
 	if code != 0 {
 		t.Fatalf("%d %s", code, errOut)
 	}
 	if r := srv.last(t); r.Method != "POST" || r.URI != "/work_items" ||
-		r.Body != `{"data":{"type":"work-items","attributes":{"acceptance_criteria":"Reviewed","current_state_evidence":"Missing","description":"Prepare the quarterly report","desired_outcome":"Report ready","item_type":"report","product_id":1,"responsible_agent_id":"7","source_kind":"human","status":"open","tags":["a"],"title":"T","verification":"Check the report","workable_id":1,"workable_type":"Initiative"}}}` {
+		r.Body != `{"data":{"type":"work-items","attributes":{"acceptance_criteria":"Reviewed","current_state_evidence":"Missing","description":"Prepare the quarterly report","desired_outcome":"Report ready","item_type":"report","source_kind":"human","status":"open","tags":["a"],"title":"T","verification":"Check the report"},"relationships":{"product":{"data":{"type":"products","id":"1"}},"responsible_agent":{"data":{"type":"agent-roles","id":"7"}},"workable":{"data":{"type":"initiatives","id":"1"}}}}}` {
 		t.Errorf("request = %+v", r)
 	}
 	n := srv.count()
@@ -291,7 +291,7 @@ func TestRunResultSubmission(t *testing.T) {
 	srv.reply = func(*http.Request) (int, string) { return http.StatusNoContent, "" }
 	t.Setenv("AUTONOMATCTL_BASE_URL", srv.URL)
 	t.Setenv("AUTONOMATCTL_TOKEN", "test-run-token")
-	base := []string{"runs", "result", "create", "Run/42", "--json"}
+	base := []string{"executions", "result", "create", "Run/42", "--json"}
 	const answer = "Review finished.\nSee the report."
 	for _, tc := range []struct {
 		name    string
@@ -314,7 +314,7 @@ func TestRunResultSubmission(t *testing.T) {
 				t.Fatalf("exit %d, stdout %q, stderr %q, requests %d", code, out, errOut, srv.count()-before)
 			}
 			got := srv.last(t)
-			if got.Method != http.MethodPost || got.URI != "/runs/Run%2F42/result" ||
+			if got.Method != http.MethodPost || got.URI != "/executions/Run%2F42/result" ||
 				got.Auth != "Bearer test-run-token" || got.ContentType != "application/vnd.api+json" {
 				t.Errorf("unexpected result request: %+v", got)
 			}
@@ -464,7 +464,7 @@ func TestAIReference(t *testing.T) {
 	}
 	walkRef(ref.Commands)
 	var hasAnswer, hasOutcome bool
-	for _, f := range byOp["createRunResult"].Flags {
+	for _, f := range byOp["createExecutionResult"].Flags {
 		switch f.Name {
 		case "answer":
 			hasAnswer = f.Required
@@ -473,7 +473,18 @@ func TestAIReference(t *testing.T) {
 		}
 	}
 	if !hasAnswer || !hasOutcome {
-		t.Error("createRunResult must expose a required answer and optional JSON object outcome")
+		t.Error("createExecutionResult must expose a required answer and optional JSON object outcome")
+	}
+	// getApiSchema is exposed as "api-schema get" so the offline "schema"
+	// command keeps reporting the embedded contract.
+	if _, ok := byOp["getApiSchema"]; !ok {
+		t.Error("AI reference must list getApiSchema")
+	}
+	if c, _, _ := root.Find([]string{"api-schema", "get"}); c == nil || c.Annotations[gen.AnnOperationID] != "getApiSchema" {
+		t.Error("getApiSchema must be the command 'api-schema get'")
+	}
+	if _, _, code := cli(t, "runs", "--help"); code != 8 {
+		t.Errorf("the retired runs command must be unknown, exit %d", code)
 	}
 	for _, group := range []string{"routing-rules", "schedule-runs", "work-trackers"} {
 		if strings.Contains(j1, `"`+group+`"`) {
